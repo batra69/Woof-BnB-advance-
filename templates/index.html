@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Woof BnB — Find trusted pet handlers nearby</title>
+<link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/favicon.svg') }}">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+
+<header class="site-header">
+  <a href="{{ url_for('index') }}" class="brand"><span class="paw">🐾</span> Woof BnB</a>
+  <div>
+    <a href="{{ url_for('admin_page') }}" class="btn btn-outline" style="margin-right: 10px;">Admin Dashboard</a>
+    <a href="{{ url_for('register_page') }}" class="btn btn-mustard">Register as a Pet Handler</a>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="paw-trail"><span></span><span></span><span></span><span></span><span></span></div>
+  <h1>Find trusted paws nearby.</h1>
+  <p class="sub">Search your area to see pet handlers offering walking, boarding, grooming and more.</p>
+
+  <form id="search-form" class="search-bar-container">
+    <div class="search-bar">
+      <input type="text" id="search-input" placeholder="Enter your area, locality, or address…" autocomplete="off" required>
+      <button type="button" id="locate-btn" class="locate-btn" title="Find my location">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"/>
+          <circle cx="12" cy="12" r="3"/>
+          <line x1="12" y1="1" x2="12" y2="3"/>
+          <line x1="12" y1="21" x2="12" y2="23"/>
+          <line x1="1" y1="12" x2="3" y2="12"/>
+          <line x1="21" y1="12" x2="23" y2="12"/>
+        </svg>
+      </button>
+      <button type="submit" class="btn btn-primary">Browse</button>
+    </div>
+
+    <!-- Filter controls inside search bar container for rich styling -->
+    <div class="search-filters-bar">
+      <div class="filter-control-item">
+        <label>Search Radius: <strong id="radius-val">2</strong> km</label>
+        <input type="range" id="radius-slider" min="1" max="10" value="2" step="1">
+      </div>
+      <div class="filter-control-item">
+        <label for="sort-select">Sort by:</label>
+        <select id="sort-select">
+          <option value="distance">Distance</option>
+          <option value="price">Price: Low to High</option>
+          <option value="rating">Rating: High to Low</option>
+        </select>
+      </div>
+    </div>
+  </form>
+
+  <div class="facility-filters" id="facility-filters">
+    <span class="filter-pill" data-facility="Pet Walking">🐕 Pet Walking</span>
+    <span class="filter-pill" data-facility="Air-Conditioned Environment">❄️ A/C Environment</span>
+    <span class="filter-pill" data-facility="Pet Boarding">🏠 Pet Boarding</span>
+    <span class="filter-pill" data-facility="Pet Sitting">🛋️ Pet Sitting</span>
+    <span class="filter-pill" data-facility="Grooming">✂️ Grooming</span>
+    <span class="filter-pill" data-facility="Medication Administration">💊 Meds Admin</span>
+    <span class="filter-pill" data-facility="Play Area Access">🌳 Play Area</span>
+  </div>
+
+  <div class="search-status" id="search-status"></div>
+</section>
+
+<section class="results-wrap">
+  <div class="listing-col" id="listing-col">
+    <div class="listing-empty">Search an area above to see nearby pet handlers.</div>
+  </div>
+  <div class="map-col">
+    <div id="map"></div>
+  </div>
+</section>
+
+<!-- Handler Details Dialog -->
+<dialog id="details-dialog" class="custom-dialog">
+  <div class="dialog-header">
+    <button type="button" class="close-dialog-btn" onclick="document.getElementById('details-dialog').close()">×</button>
+    <div class="handler-profile-header">
+      <span class="avatar-circle large" id="detail-avatar">🐶</span>
+      <div>
+        <h2 id="detail-name">Handler Name</h2>
+        <div class="price-rating-row">
+          <span class="price-badge" id="detail-price">$0/day</span>
+          <span class="rating-stars" id="detail-stars">⭐ 0.0 (0 reviews)</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="dialog-body">
+    <div class="dialog-section">
+      <h3>About</h3>
+      <p id="detail-bio" class="detail-bio">No description provided.</p>
+    </div>
+    
+    <div class="dialog-section">
+      <h3>Contact Information</h3>
+      <div class="contact-details-grid">
+        <p><strong>📞 Phone:</strong> <span id="detail-phone">-</span></p>
+        <p><strong>✉️ Email:</strong> <span id="detail-email">-</span></p>
+        <p><strong>📍 Address:</strong> <span id="detail-address">-</span></p>
+        <p><strong>🕒 Hours:</strong> <span id="detail-hours">-</span></p>
+      </div>
+    </div>
+
+    <div class="dialog-section">
+      <h3>Facilities</h3>
+      <div class="facility-tags" id="detail-facilities"></div>
+    </div>
+
+    <div class="dialog-section">
+      <div class="reviews-header">
+        <h3>Reviews</h3>
+        <button type="button" class="btn btn-outline-dark btn-sm" id="write-review-btn">Write a Review</button>
+      </div>
+      <div class="reviews-list" id="detail-reviews-list">
+        <p class="no-reviews">No reviews yet. Be the first to leave one!</p>
+      </div>
+    </div>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" class="btn btn-primary" id="book-now-btn" style="width: 100%;">Request Booking</button>
+  </div>
+</dialog>
+
+<!-- Booking Request Dialog -->
+<dialog id="booking-dialog" class="custom-dialog">
+  <div class="dialog-header">
+    <button type="button" class="close-dialog-btn" onclick="document.getElementById('booking-dialog').close()">×</button>
+    <h2>Request Booking</h2>
+    <p class="sub" id="booking-handler-title">Submit a care request to...</p>
+  </div>
+  <form id="booking-form">
+    <input type="hidden" id="booking-handler-id">
+    <div class="dialog-body">
+      <div class="form-row-2">
+        <div class="field">
+          <label for="booking-owner-name">Your Name</label>
+          <input type="text" id="booking-owner-name" required>
+        </div>
+        <div class="field">
+          <label for="booking-pet-name">Pet's Name</label>
+          <input type="text" id="booking-pet-name" required>
+        </div>
+      </div>
+      <div class="form-row-2">
+        <div class="field">
+          <label for="booking-owner-phone">Contact Phone</label>
+          <input type="tel" id="booking-owner-phone" required>
+        </div>
+        <div class="field">
+          <label for="booking-owner-email">Contact Email</label>
+          <input type="email" id="booking-owner-email" required>
+        </div>
+      </div>
+      <div class="form-row-2">
+        <div class="field">
+          <label for="booking-pet-type">Pet Type</label>
+          <select id="booking-pet-type" required>
+            <option value="Dog">Dog</option>
+            <option value="Cat">Cat</option>
+            <option value="Bird">Bird</option>
+            <option value="Reptile">Reptile</option>
+            <option value="Other">Other</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="booking-start-date">Start Date</label>
+          <input type="date" id="booking-start-date" required>
+        </div>
+      </div>
+      <div class="field">
+        <label for="booking-end-date">End Date</label>
+        <input type="date" id="booking-end-date" required>
+      </div>
+      <div class="field">
+        <label for="booking-message">Message for Handler</label>
+        <textarea id="booking-message" rows="3" placeholder="Tell the handler about your pet's needs, behavior, or routines..."></textarea>
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button type="submit" class="btn btn-primary" id="booking-submit-btn" style="width: 100%;">Submit Booking Request</button>
+      <div id="booking-msg" class="form-msg" style="margin-top: 10px;"></div>
+    </div>
+  </form>
+</dialog>
+
+<!-- Review Submission Dialog -->
+<dialog id="review-dialog" class="custom-dialog">
+  <div class="dialog-header">
+    <button type="button" class="close-dialog-btn" onclick="document.getElementById('review-dialog').close()">×</button>
+    <h2>Submit Review</h2>
+    <p class="sub" id="review-handler-title">Share your experience with...</p>
+  </div>
+  <form id="review-form">
+    <input type="hidden" id="review-handler-id">
+    <div class="dialog-body">
+      <div class="field">
+        <label for="review-reviewer-name">Your Name</label>
+        <input type="text" id="review-reviewer-name" required>
+      </div>
+      <div class="field">
+        <label>Rating</label>
+        <div class="stars-input" id="stars-input">
+          <span data-star="1">★</span>
+          <span data-star="2">★</span>
+          <span data-star="3">★</span>
+          <span data-star="4">★</span>
+          <span data-star="5">★</span>
+        </div>
+        <input type="hidden" id="review-rating" value="5" required>
+      </div>
+      <div class="field">
+        <label for="review-comment">Comment</label>
+        <textarea id="review-comment" rows="3" placeholder="What did you love? How was the service?" required></textarea>
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button type="submit" class="btn btn-primary" id="review-submit-btn" style="width: 100%;">Submit Review</button>
+      <div id="review-msg" class="form-msg" style="margin-top: 10px;"></div>
+    </div>
+  </form>
+</dialog>
+
+<footer class="site-footer">Woof BnB · a place for every paw</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{{ url_for('static', filename='js/search.js') }}"></script>
+</body>
+</html>

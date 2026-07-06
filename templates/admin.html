@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Admin Dashboard — Woof BnB</title>
+<link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/favicon.svg') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="admin-body">
+
+<!-- Login Screen Overlay -->
+<div id="login-overlay" class="login-overlay">
+  <div class="login-card">
+    <div class="brand"><span class="paw">🐾</span> Woof BnB Admin</div>
+    <h2>Access Restricted</h2>
+    <p>Please enter the administrative password to proceed.</p>
+    <form id="login-form">
+      <div class="field">
+        <input type="password" id="admin-password" placeholder="Password" required>
+      </div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">Sign In</button>
+      <div id="login-error" class="form-msg error" style="margin-top:10px; text-align:center;"></div>
+    </form>
+  </div>
+</div>
+
+<!-- Main Admin Layout -->
+<header class="site-header">
+  <a href="{{ url_for('index') }}" class="brand"><span class="paw">🐾</span> Woof BnB <span class="badge badge-admin">Admin</span></a>
+  <button id="logout-btn" class="btn btn-outline">Logout</button>
+</header>
+
+<main class="admin-container">
+  <div class="admin-header">
+    <h1>Dashboard Overview</h1>
+    <p class="sub">Manage registered pet handlers and customer booking requests.</p>
+  </div>
+
+  <!-- Stats Grid -->
+  <div class="stats-grid">
+    <div class="stat-card">
+      <div class="stat-value" id="stat-handlers">-</div>
+      <div class="stat-label">Total Handlers</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value" id="stat-bookings">-</div>
+      <div class="stat-label">Booking Requests</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value" id="stat-rating">-</div>
+      <div class="stat-label">Overall Rating</div>
+    </div>
+  </div>
+
+  <!-- Tabs Navigation -->
+  <div class="admin-tabs">
+    <button class="tab-btn active" data-tab="handlers-tab">Pet Handlers</button>
+    <button class="tab-btn" data-tab="bookings-tab">Booking Requests</button>
+  </div>
+
+  <!-- Tab Contents -->
+  <div id="handlers-tab" class="tab-content active">
+    <div class="table-card">
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>Handler</th>
+              <th>Contact Info</th>
+              <th>Address</th>
+              <th>Rate / Day</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="handlers-table-body">
+            <tr>
+              <td colspan="6" style="text-align:center; padding:40px; color:var(--ink-soft);">Loading pet handlers...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div id="bookings-tab" class="tab-content">
+    <div class="table-card">
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>Pet Details</th>
+              <th>Owner Details</th>
+              <th>Dates</th>
+              <th>Assigned Handler</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="bookings-table-body">
+            <tr>
+              <td colspan="6" style="text-align:center; padding:40px; color:var(--ink-soft);">Loading bookings...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- Custom Deletion Confirmation Dialog -->
+<dialog id="delete-confirm-dialog" class="custom-dialog" style="max-width: 400px;">
+  <div class="dialog-header">
+    <button type="button" class="close-dialog-btn" onclick="document.getElementById('delete-confirm-dialog').close()">×</button>
+    <h2>Confirm Delete</h2>
+  </div>
+  <div class="dialog-body" style="padding: 24px 28px;">
+    <p style="margin: 0; color: var(--ink); font-size: 1.05rem;">Do you really want to delete?</p>
+  </div>
+  <div class="dialog-footer" style="padding: 16px 28px 24px; display: flex; gap: 12px; border-top: 1px solid var(--line);">
+    <button type="button" class="btn btn-outline-dark" id="btn-delete-cancel" style="flex: 1; margin: 0; height: 42px;" onclick="document.getElementById('delete-confirm-dialog').close()">No</button>
+    <button type="button" class="btn btn-primary" id="btn-delete-confirm" style="flex: 1; margin: 0; height: 42px; background: var(--brick);">Yes</button>
+  </div>
+</dialog>
+
+<footer class="site-footer">Woof BnB Admin Panel · secure & robust</footer>
+
+<script>
+  const loginOverlay = document.getElementById('login-overlay');
+  const loginForm = document.getElementById('login-form');
+  const adminPassword = document.getElementById('admin-password');
+  const loginError = document.getElementById('login-error');
+  const logoutBtn = document.getElementById('logout-btn');
+
+  let handlerToDeleteId = null;
+  const deleteConfirmDialog = document.getElementById('delete-confirm-dialog');
+  const btnDeleteConfirm = document.getElementById('btn-delete-confirm');
+
+  async function loadDashboard() {
+    try {
+      const res = await fetch('/api/admin/stats');
+      if (res.status === 401) {
+        loginOverlay.classList.add('visible');
+        return;
+      }
+      loginOverlay.classList.remove('visible');
+
+      const stats = await res.json();
+      document.getElementById('stat-handlers').textContent = stats.total_handlers;
+      document.getElementById('stat-bookings').textContent = stats.total_bookings;
+      document.getElementById('stat-rating').textContent = stats.avg_rating > 0 ? `⭐ ${stats.avg_rating}` : 'N/A';
+
+      loadHandlers();
+      loadBookings();
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  loginForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    loginError.textContent = '';
+    
+    try {
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: adminPassword.value })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Login failed');
+      
+      loginOverlay.classList.remove('visible');
+      adminPassword.value = '';
+      loadDashboard();
+    } catch (err) {
+      loginError.textContent = err.message;
+    }
+  });
+
+  logoutBtn.addEventListener('click', async () => {
+    await fetch('/api/admin/logout', { method: 'POST' });
+    loginOverlay.classList.add('visible');
+  });
+
+  function escapeHTML(str) {
+    if (!str) return '';
+    return str.toString()
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  async function loadHandlers() {
+    const tbody = document.getElementById('handlers-table-body');
+    try {
+      const res = await fetch('/api/admin/handlers');
+      if (!res.ok) throw new Error('Failed to fetch handlers');
+      const data = await res.json();
+      const handlers = data.results || [];
+
+      if (!handlers.length) {
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:40px; color:var(--ink-soft);">No handlers registered yet.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = handlers.map(h => `
+        <tr>
+          <td>
+            <div class="user-cell">
+              <span class="avatar-circle small">${getAvatarEmoji(h.avatar)}</span>
+              <div>
+                <strong>${escapeHTML(h.full_name)}</strong>
+                <div class="hours">${escapeHTML(h.working_hours)}</div>
+              </div>
+            </div>
+          </td>
+          <td>
+            <div>📞 ${escapeHTML(h.phone)}</div>
+            <div>✉️ ${escapeHTML(h.email)}</div>
+          </td>
+          <td><span class="address-cell" title="${escapeHTML(h.address)}">${escapeHTML(h.address)}</span></td>
+          <td><strong>$${h.price}</strong></td>
+          <td><span class="status-badge ${h.status || 'pending'}">${h.status || 'pending'}</span></td>
+          <td>
+            <div class="action-buttons">
+              <button class="btn-action delete" onclick="deleteHandler(${h.id})">Delete</button>
+            </div>
+          </td>
+        </tr>
+      `).join('');
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:40px; color:var(--brick);">${err.message}</td></tr>`;
+    }
+  }
+
+  async function loadBookings() {
+    const tbody = document.getElementById('bookings-table-body');
+    try {
+      const res = await fetch('/api/bookings');
+      if (!res.ok) throw new Error('Failed to fetch bookings');
+      const data = await res.json();
+      const bookings = data.results || [];
+
+      if (!bookings.length) {
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:40px; color:var(--ink-soft);">No booking requests found.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = bookings.map(b => `
+        <tr>
+          <td>
+            <strong>${escapeHTML(b.pet_name)}</strong>
+            <span class="tag" style="margin-left:6px; font-size:0.7rem;">${escapeHTML(b.pet_type)}</span>
+          </td>
+          <td>
+            <strong>${escapeHTML(b.owner_name)}</strong>
+            <div style="font-size:0.8rem; color:var(--ink-soft);">📞 ${escapeHTML(b.owner_phone)}</div>
+            <div style="font-size:0.8rem; color:var(--ink-soft);">✉️ ${escapeHTML(b.owner_email)}</div>
+          </td>
+          <td>
+            <div style="font-size:0.9rem; font-weight:600;">${escapeHTML(b.start_date)} to ${escapeHTML(b.end_date)}</div>
+          </td>
+          <td>${escapeHTML(b.handler_name)}</td>
+          <td><span class="status-badge ${b.status || 'pending'}">${b.status || 'pending'}</span></td>
+          <td>
+            <div class="action-buttons">
+              ${b.status === 'pending' ? `
+                <button class="btn-action approve" onclick="updateBookingStatus(${b.id}, 'accepted')">Approve</button>
+                <button class="btn-action suspend" onclick="updateBookingStatus(${b.id}, 'declined')">Decline</button>
+              ` : `<span style="font-size:0.8rem; color:var(--ink-soft);">No action needed</span>`}
+            </div>
+          </td>
+        </tr>
+      `).join('');
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:40px; color:var(--brick);">${err.message}</td></tr>`;
+    }
+  }
+
+  async function updateHandlerStatus(id, status) {
+    if (!confirm(`Are you sure you want to set this handler's status to ${status}?`)) return;
+    try {
+      const res = await fetch(`/api/admin/handlers/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status })
+      });
+      if (!res.ok) throw new Error('Status update failed');
+      loadDashboard();
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  function deleteHandler(id) {
+    handlerToDeleteId = id;
+    deleteConfirmDialog.showModal();
+  }
+
+  btnDeleteConfirm.addEventListener('click', async () => {
+    if (!handlerToDeleteId) return;
+    deleteConfirmDialog.close();
+    try {
+      const res = await fetch(`/api/admin/handlers/${handlerToDeleteId}`, {
+        method: 'DELETE'
+      });
+      if (!res.ok) throw new Error('Deletion failed');
+      loadDashboard();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      handlerToDeleteId = null;
+    }
+  });
+
+  async function updateBookingStatus(id, status) {
+    try {
+      const res = await fetch(`/api/bookings/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status })
+      });
+      if (!res.ok) throw new Error('Status update failed');
+      loadDashboard();
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  function getAvatarEmoji(avatar) {
+    const avatars = {
+      'dog-1': '🐶', 'dog-2': '🐕', 'cat-1': '🐱', 'cat-2': '🐈',
+      'rabbit-1': '🐇', 'bird-1': '🦜', 'hamster-1': '🐹', 'koala-1': '🐨'
+    };
+    return avatars[avatar] || '🐶';
+  }
+
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById(btn.dataset.tab).classList.add('active');
+    });
+  });
+
+  loadDashboard();
+</script>
+</body>
+</html>
